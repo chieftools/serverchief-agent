@@ -9,6 +9,8 @@ release.
 
 ## [Unreleased]
 
+## [0.7.3]
+
 ### Added
 
 - The `system` dataset reports whether a container's load is its own (`virtualization.lxcfs_load`, protocol 1.6.0). lxcfs only gives a container its own load when it is started with `--enable-loadavg` (`-l`), so on hosts that do not, such as Proxmox by default, the load is the host's even though CPU and memory are the container's.
@@ -225,7 +227,8 @@ release.
 - Added self-updates from the Server Chief package repository. Only the `serverchief` package is installed, and an update that does not report ready is rolled back. See [Agent updates](README.md#agent-updates).
 - Added signed apt and yum/dnf repositories, with an `install.sh` that configures them under the names the updater expects. See [Releasing](README.md#releasing).
 
-[Unreleased]: https://github.com/chieftools/serverchief-agent/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/chieftools/serverchief-agent/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.3
 [0.7.2]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.2
 [0.7.1]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.1
 [0.7.0]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.0
