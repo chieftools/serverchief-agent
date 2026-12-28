@@ -9,6 +9,10 @@ release.
 
 ## [Unreleased]
 
+### Added
+
+- The `system` dataset reports whether a container's load is its own (`virtualization.lxcfs_load`, protocol 1.6.0). lxcfs only gives a container its own load when it is started with `--enable-loadavg` (`-l`), so on hosts that do not, such as Proxmox by default, the load is the host's even though CPU and memory are the container's.
+
 ### Fixed
 
 - LXC and other system containers are recognised when the agent runs unprivileged on a host with cgroup v2. They were reported as physical servers, or as virtual machines when their host is one, so Server Chief did not point out that their metrics can be those of the host. The agent now also reads `/run/systemd/container`.

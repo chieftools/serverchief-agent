@@ -1,6 +1,6 @@
 # Server Chief agent protocol v1
 
-Revision **1.5.0**. This document is the contract between the Server Chief control plane and the `serverchief` agent in this repository. Both sides test against the fixtures in [`fixtures/`](fixtures/); the agent's tests replay them from here, and the control plane keeps a copy.
+Revision **1.6.0**. This document is the contract between the Server Chief control plane and the `serverchief` agent in this repository. Both sides test against the fixtures in [`fixtures/`](fixtures/); the agent's tests replay them from here, and the control plane keeps a copy.
 
 Revision 1.0.0 was refined in place until the first production deploy. Since then, additive changes bump the minor revision and incompatible changes need `/agent/v2`. Both sides accept every revision of the same major.
 
@@ -13,6 +13,8 @@ Revision 1.0.0 was refined in place until the first production deploy. Since the
 **Changes in 1.4.0** (agent 0.7.0): `refresh_inventory` takes `refresh_metadata` and, unless it is `false`, refreshes the package metadata before it collects `updates` and `repositories`, so it reports updates that were published since the last scheduled refresh (see *Commands* and *Package metadata refresh and package activity*). Its result can carry a `detail` when it succeeded, explaining package lists that were not refreshed.
 
 **Changes in 1.5.0** (agent 0.8.0): `updates` items gain `origins`, the `repositories` ids that offer the candidate version, so the backend knows where a pending update comes from while repositories that only list their newest version (PPAs, security pockets) no longer offer the installed one (see *Inventory*).
+
+**Changes in 1.6.0**: the `system` dataset's `virtualization` gains `lxcfs_load`, which tells whether a container's load is its own; `lxcfs` alone does not, because lxcfs only covers the load when it is started with `--enable-loadavg` (see *Inventory*).
 
 The design follows the Backup Chief agent protocol:
 
@@ -168,7 +170,7 @@ The agent advances its acknowledged hashes **only** for datasets listed in `acce
 
 | Name | Mode | Key (delta datasets) | Server-side denormalisation onto `servers` |
 |---|---|---|---|
-| `system` | full | — | `hostname`, `fqdn`, `os_family`, `os_id`, `os_name`, `os_version` (`version_full`), `os_codename`, `kernel_release`, `arch`, `virtualization` (`role/technology`; in a container `lxcfs` tells whether /proc shows the container's own memory, CPU and load rather than the host's), `boot_time`, `php_builds` (PHP installations no package owns, `prefix` and `version` read from their `php-config`) |
+| `system` | full | — | `hostname`, `fqdn`, `os_family`, `os_id`, `os_name`, `os_version` (`version_full`), `os_codename`, `kernel_release`, `arch`, `virtualization` (`role/technology`; in a container `lxcfs` tells whether /proc shows the container's own memory and CPU rather than the host's, and `lxcfs_load` whether it shows the container's own load), `boot_time`, `php_builds` (PHP installations no package owns, `prefix` and `version` read from their `php-config`) |
 | `hardware` | full | — | `cpu_model`, `cpu_cores` (physical, falling back to logical), `cpu_threads`, `memory_bytes`, `swap_bytes`, `disk_bytes` (sum of non-removable physical disks, without RAID arrays, device-mapper volumes and zvols) |
 | `storage` | full | — | `storage_health` (`healthy`, `degraded` or `failed`, see the app) and `storage_unhealthy_since` |
 | `network` | full | — | `server_addresses` rows: interface, address, prefix, family 4/6, scope. Primary public IPv4/IPv6 go on `servers.public_ipv4` / `public_ipv6`. |

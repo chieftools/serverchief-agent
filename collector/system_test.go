@@ -383,6 +383,44 @@ func TestVirtualizationDetection(t *testing.T) {
 	}
 }
 
+func TestLxcfsLoad(t *testing.T) {
+	const lxcfs = "1113 1101 0:50 /proc/loadavg /proc/loadavg rw,nosuid,nodev,relatime shared:463 - fuse.lxcfs lxcfs rw,user_id=0,group_id=0,allow_other\n"
+	threads := func(count uint64, err error) func() (uint64, error) {
+		return func() (uint64, error) { return count, err }
+	}
+	tests := []struct {
+		name        string
+		mountinfo   string
+		loadavg     string
+		hostThreads func() (uint64, error)
+		want        bool
+	}{
+		{"load of the container", lxcfs, "0.10 0.05 0.01 1/48 991\n", threads(912, nil), true},
+		{"load of the host passed through", lxcfs, "3.10 2.05 1.01 4/912 88123\n", threads(912, nil), false},
+		{"threads ended between the readings", lxcfs, "3.10 2.05 1.01 4/905 88123\n", threads(912, nil), false},
+		{"more threads than sysinfo can count", lxcfs, "3.10 2.05 1.01 4/70000 88123\n", threads(70000-65536, nil), false},
+		{"lxcfs does not cover the load", "", "0.10 0.05 0.01 1/48 991\n", threads(912, nil), false},
+		{"unreadable load", lxcfs, "", threads(912, nil), false},
+		{"sysinfo fails", lxcfs, "0.10 0.05 0.01 1/48 991\n", threads(0, errors.New("not permitted")), false},
+		{"no sysinfo", lxcfs, "0.10 0.05 0.01 1/48 991\n", nil, false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			host := &Host{
+				FS: fstest.MapFS{
+					"run/systemd/container": &fstest.MapFile{Data: []byte("lxc\n")},
+					"proc/self/mountinfo":   &fstest.MapFile{Data: []byte(test.mountinfo)},
+					"proc/loadavg":          &fstest.MapFile{Data: []byte(test.loadavg)},
+				},
+				HostThreads: test.hostThreads,
+			}
+			if got := host.detectVirtualization(nil).LxcfsLoad; got != test.want {
+				t.Fatalf("LxcfsLoad = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
 func TestVirtualizationFixtures(t *testing.T) {
 	if got := fixtureHost(t, "arm64-neoverse").detectVirtualization(nil); got.Role != "vm" || got.Technology != "amazon" {
 		t.Errorf("arm64-neoverse: %#v", got)

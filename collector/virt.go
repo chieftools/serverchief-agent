@@ -19,9 +19,13 @@ type Virtualization struct {
 	Vendor  string `json:"vendor"`
 	Product string `json:"product"`
 	// Lxcfs is true in a container whose /proc/meminfo comes from lxcfs,
-	// which shows the container's own memory, CPU time and load. Without
-	// it, a container's /proc shows those of the host.
+	// which shows the container's own memory and CPU time. Without it, a
+	// container's /proc shows those of the host.
 	Lxcfs bool `json:"lxcfs"`
+	// LxcfsLoad is true when lxcfs shows the container's own load as well,
+	// which it only does when started with --enable-loadavg (-l). Without
+	// it, /proc/loadavg is the host's, even with Lxcfs.
+	LxcfsLoad bool `json:"lxcfs_load"`
 }
 
 type dmiRule struct {
@@ -58,7 +62,8 @@ func (host *Host) detectVirtualization(cpuFlags []string) Virtualization {
 	if technology := host.detectContainer(); technology != "" {
 		virtualization.Role = "container"
 		virtualization.Technology = technology
-		virtualization.Lxcfs = host.procFromLxcfs()
+		virtualization.Lxcfs = host.procFromLxcfs("/proc/meminfo")
+		virtualization.LxcfsLoad = host.loadFromLxcfs()
 		return virtualization
 	}
 	technology := host.detectVM(virtualization.Vendor, virtualization.Product, cpuFlags)
@@ -177,8 +182,8 @@ func (host *Host) detectVM(vendor, product string, cpuFlags []string) string {
 	return ""
 }
 
-// procFromLxcfs reports whether lxcfs is mounted over /proc/meminfo.
-func (host *Host) procFromLxcfs() bool {
+// procFromLxcfs reports whether lxcfs is mounted over a /proc file.
+func (host *Host) procFromLxcfs(name string) bool {
 	data, err := host.readFile("/proc/self/mountinfo")
 	if err != nil {
 		return false
@@ -188,11 +193,34 @@ func (host *Host) procFromLxcfs() bool {
 		// The mount point is the fifth field, the type follows the "-".
 		separator := slices.Index(fields, "-")
 		if len(fields) > 4 && separator > 4 && len(fields) > separator+1 &&
-			unescapeMount(fields[4]) == "/proc/meminfo" && strings.HasPrefix(fields[separator+1], "fuse.lxcfs") {
+			unescapeMount(fields[4]) == name && strings.HasPrefix(fields[separator+1], "fuse.lxcfs") {
 			return true
 		}
 	}
 	return false
+}
+
+// loadThreadsMargin is how many threads may come and go on the host between
+// reading its thread count and /proc/loadavg. The kernel's own threads alone
+// put a host further above its containers than this.
+const loadThreadsMargin = 32
+
+// loadFromLxcfs reports whether /proc/loadavg shows the container's own
+// load. lxcfs mounts the file either way, but passes the host's through
+// unless load averages are enabled. The thread count in it tells which:
+// sysinfo(2) always counts the threads of the whole host, so a clearly lower
+// count in /proc/loadavg is the container's.
+func (host *Host) loadFromLxcfs() bool {
+	if host.HostThreads == nil || !host.procFromLxcfs("/proc/loadavg") {
+		return false
+	}
+	data, err := host.readFile("/proc/loadavg")
+	if err != nil {
+		return false
+	}
+	_, threads := parseLoadavg(data)
+	total, err := host.HostThreads()
+	return err == nil && threads > 0 && threads+loadThreadsMargin < total
 }
 
 // Container is the container technology the host runs in, such as docker,

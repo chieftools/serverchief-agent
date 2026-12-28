@@ -30,6 +30,16 @@ func utsString[T int8 | uint8](field []T) string {
 	return string(buffer)
 }
 
+// systemThreads is the kernel's thread count. sysinfo(2) reports it in 16
+// bits, so it wraps on a host with more than 65535 threads.
+func systemThreads() (uint64, error) {
+	var info syscall.Sysinfo_t
+	if err := syscall.Sysinfo(&info); err != nil {
+		return 0, err
+	}
+	return uint64(info.Procs), nil
+}
+
 func systemStatfs(path string) (FSStats, error) {
 	var stats syscall.Statfs_t
 	if err := syscall.Statfs(path, &stats); err != nil {

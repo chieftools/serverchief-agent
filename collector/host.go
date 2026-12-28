@@ -67,8 +67,11 @@ type Host struct {
 	// Root is the on-disk directory FS refers to. It prefixes statfs calls.
 	Root string
 
-	Uname       func() (Uname, error)
-	Statfs      func(path string) (FSStats, error)
+	Uname  func() (Uname, error)
+	Statfs func(path string) (FSStats, error)
+	// HostThreads is the kernel's thread count from sysinfo(2), which covers
+	// the whole host even in a container.
+	HostThreads func() (uint64, error)
 	Interfaces  func() ([]NetInterface, error)
 	LookupCNAME func(ctx context.Context, host string) (string, error)
 	// Command runs a read-only query tool such as rpm or apt-get. Its error
@@ -120,13 +123,16 @@ func NewHost(root string) *Host {
 	}
 	host.PackageLocks = pkglock.NewTracker()
 	host.Uname = systemUname
+	host.HostThreads = systemThreads
 	host.Statfs = func(mountPoint string) (FSStats, error) {
 		return systemStatfs(filepath.Join(root, mountPoint))
 	}
 	if root != "/" {
-		// uname(2) and the interface list describe the running kernel, not
-		// the tree under root, so only use them for the live system.
+		// uname(2), sysinfo(2) and the interface list describe the running
+		// kernel, not the tree under root, so only use them for the live
+		// system.
 		host.Uname = nil
+		host.HostThreads = nil
 		host.Interfaces = nil
 		host.LookupCNAME = nil
 		host.Command = nil
