@@ -283,6 +283,22 @@ func TestVirtualizationDetection(t *testing.T) {
 			want: Virtualization{Role: "container", Technology: "lxc", Lxcfs: true},
 		},
 		{
+			// What the unprivileged daemon sees with cgroup v2.
+			name: "lxc via systemd when pid 1 environment is unreadable",
+			fsys: fstest.MapFS{
+				"run/systemd/container":         &fstest.MapFile{Data: []byte("lxc\n")},
+				"proc/1/cgroup":                 &fstest.MapFile{Data: []byte("0::/init.scope\n")},
+				"sys/class/dmi/id/sys_vendor":   &fstest.MapFile{Data: []byte("QEMU\n")},
+				"sys/class/dmi/id/product_name": &fstest.MapFile{Data: []byte("Standard PC\n")},
+			},
+			want: Virtualization{Role: "container", Technology: "lxc", Vendor: "QEMU", Product: "Standard PC"},
+		},
+		{
+			name: "nspawn via systemd",
+			fsys: fstest.MapFS{"run/systemd/container": &fstest.MapFile{Data: []byte("systemd-nspawn\n")}},
+			want: Virtualization{Role: "container", Technology: "nspawn"},
+		},
+		{
 			name: "openvz",
 			fsys: fstest.MapFS{"proc/vz/veinfo": &fstest.MapFile{Data: []byte("")}},
 			want: Virtualization{Role: "container", Technology: "openvz"},

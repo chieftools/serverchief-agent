@@ -79,13 +79,20 @@ func (host *Host) detectVirtualization(cpuFlags []string) Virtualization {
 
 func (host *Host) detectContainer() string {
 	// systemd-nspawn, LXC, podman and others export container= to PID 1.
-	// Reading /proc/1/environ needs root; failure falls through to hints.
+	// Reading /proc/1/environ needs root (CAP_DAC_READ_SEARCH is not
+	// enough), so the unprivileged daemon falls through to the hints.
 	if data, err := host.readFile("/proc/1/environ"); err == nil {
 		for _, variable := range bytes.Split(data, []byte{0}) {
 			if value, ok := bytes.CutPrefix(variable, []byte("container=")); ok && len(value) > 0 {
 				return normalizeContainer(string(value))
 			}
 		}
+	}
+	// systemd as PID 1 copies that variable to a world-readable file. With
+	// cgroup v2 it is the only hint an LXC container leaves: /proc/1/cgroup
+	// is relative to the container there.
+	if value := host.readOptional("/run/systemd/container"); value != "" {
+		return normalizeContainer(value)
 	}
 	if host.exists("/run/.containerenv") {
 		return "podman"

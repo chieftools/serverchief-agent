@@ -9,6 +9,10 @@ release.
 
 ## [Unreleased]
 
+### Fixed
+
+- LXC and other system containers are recognised when the agent runs unprivileged on a host with cgroup v2. They were reported as physical servers, or as virtual machines when their host is one, so Server Chief did not point out that their metrics can be those of the host. The agent now also reads `/run/systemd/container`.
+
 ## [0.7.2]
 
 ### Fixed
