@@ -12,9 +12,9 @@ Revision 1.0.0 was refined in place until the first production deploy. Since the
 
 **Changes in 1.4.0** (agent 0.7.0): `refresh_inventory` takes `refresh_metadata` and, unless it is `false`, refreshes the package metadata before it collects `updates` and `repositories`, so it reports updates that were published since the last scheduled refresh (see *Commands* and *Package metadata refresh and package activity*). Its result can carry a `detail` when it succeeded, explaining package lists that were not refreshed.
 
-**Changes in 1.5.0** (agent 0.8.0): `updates` items gain `origins`, the `repositories` ids that offer the candidate version, so the backend knows where a pending update comes from while repositories that only list their newest version (PPAs, security pockets) no longer offer the installed one (see *Inventory*).
+**Changes in 1.5.0** (agent 0.7.1): `updates` items gain `origins`, the `repositories` ids that offer the candidate version, so the backend knows where a pending update comes from while repositories that only list their newest version (PPAs, security pockets) no longer offer the installed one (see *Inventory*).
 
-**Changes in 1.6.0**: the `system` dataset's `virtualization` gains `lxcfs_load`, which tells whether a container's load is its own; `lxcfs` alone does not, because lxcfs only covers the load when it is started with `--enable-loadavg` (see *Inventory*).
+**Changes in 1.6.0** (agent 0.7.3): the `system` dataset's `virtualization` gains `lxcfs_load`, which tells whether a container's load is its own; `lxcfs` alone does not, because lxcfs only covers the load when it is started with `--enable-loadavg` (see *Inventory*).
 
 The design follows the Backup Chief agent protocol:
 
