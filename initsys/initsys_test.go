@@ -13,6 +13,14 @@ import (
 type recordingRunner struct {
 	commands []string
 	failOn   string
+	// output is what every Output call returns.
+	output    string
+	outputErr error
+}
+
+func (runner *recordingRunner) Output(_ context.Context, name string, args ...string) (string, error) {
+	runner.commands = append(runner.commands, strings.Join(append([]string{name}, args...), " "))
+	return runner.output, runner.outputErr
 }
 
 func (runner *recordingRunner) Run(_ context.Context, name string, args ...string) error {
@@ -77,6 +85,41 @@ func TestDetect(t *testing.T) {
 				t.Fatalf("Detect() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+func TestSystemdSandboxFailure(t *testing.T) {
+	tests := []struct {
+		name      string
+		output    string
+		outputErr error
+		want      bool
+	}{
+		{"namespace", "ExecMainStatus=226\n", nil, true},
+		{"another failure", "ExecMainStatus=1\n", nil, false},
+		{"status unknown", "", errors.New("synthetic failure"), false},
+	}
+	for _, test := range tests {
+		for _, verb := range []string{"start", "restart"} {
+			t.Run(test.name+" on "+verb, func(t *testing.T) {
+				runner := &recordingRunner{failOn: "systemctl " + verb + " serverchief.service", output: test.output, outputErr: test.outputErr}
+				manager := &SystemdManager{Unit: "serverchief.service", Runner: runner}
+				start := manager.Start
+				if verb == "restart" {
+					start = manager.Restart
+				}
+				err := start(context.Background())
+				if err == nil || !strings.Contains(err.Error(), "synthetic failure") {
+					t.Fatalf("error = %v, want systemctl's own", err)
+				}
+				if got := errors.Is(err, ErrSandbox); got != test.want {
+					t.Fatalf("ErrSandbox = %t, want %t: %v", got, test.want, err)
+				}
+				if last := runner.commands[len(runner.commands)-1]; last != "systemctl show --property=ExecMainStatus serverchief.service" {
+					t.Fatalf("commands = %v", runner.commands)
+				}
+			})
+		}
 	}
 }
 

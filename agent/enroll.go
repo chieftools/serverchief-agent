@@ -56,6 +56,10 @@ type EnrollOptions struct {
 	Platform   string
 	InitSystem string
 
+	// Container is the container technology the host runs in, such as lxc,
+	// to explain a service that does not start; detected when empty.
+	Container string
+
 	// Checked before enrolling; runtime values when empty.
 	GOOS         string
 	Architecture string
@@ -74,8 +78,10 @@ type EnrollResult struct {
 	// service could not be managed. ManualStart then says why.
 	Service     initsys.Kind
 	ManualStart string
-	// ServiceErr is set when the service exists but failed to start.
+	// ServiceErr is set when the service exists but failed to start, and
+	// container is the container technology the host runs in, if any.
 	ServiceErr error
+	container  string
 }
 
 // Enroll exchanges a one-time setup token for a server identity, writes
@@ -154,7 +160,7 @@ func Enroll(ctx context.Context, token string, options EnrollOptions) (EnrollRes
 		if err := removeIfExists(options.Paths.Pending); err != nil {
 			return EnrollResult{}, err
 		}
-		result := EnrollResult{Identity: previous}
+		result := EnrollResult{Identity: previous, container: options.Container}
 		startService(ctx, options.Service, true, &result)
 		return result, result.serviceError()
 	}
@@ -233,7 +239,7 @@ func Enroll(ctx context.Context, token string, options EnrollOptions) (EnrollRes
 		return EnrollResult{}, err
 	}
 
-	result := EnrollResult{Identity: identity, Reenrolled: reenrolling}
+	result := EnrollResult{Identity: identity, Reenrolled: reenrolling, container: options.Container}
 	startService(ctx, options.Service, reenrolling, &result)
 	return result, result.serviceError()
 }
@@ -241,10 +247,33 @@ func Enroll(ctx context.Context, token string, options EnrollOptions) (EnrollRes
 // serviceError reports a service that exists but failed to start. A host
 // without a manageable service is not an error.
 func (result *EnrollResult) serviceError() error {
-	if result.ServiceErr != nil {
-		return fmt.Errorf("server %s is enrolled, but the service did not start: %w", result.Identity.ServerID, result.ServiceErr)
+	if result.ServiceErr == nil {
+		return nil
 	}
-	return nil
+	err := fmt.Errorf("server %s is enrolled, but the service did not start: %w", result.Identity.ServerID, result.ServiceErr)
+	if errors.Is(err, initsys.ErrSandbox) {
+		return fmt.Errorf("%w\n\n%s", err, sandboxHelp(result.container))
+	}
+	return err
+}
+
+// sandboxHelp explains what the service needs that systemd could not set up.
+// It names the likely cause rather than commands to run: how to solve it
+// depends on the host, which the agent cannot see from inside a container.
+func sandboxHelp(container string) string {
+	cause := "The journal of the service shows which step failed."
+	switch container {
+	case "":
+	case "lxc":
+		cause = `This server runs in an LXC container, which usually only allows that with nesting
+enabled. Nesting is a setting of the container on the machine that hosts it, and
+changing it takes a restart of the container.`
+	default:
+		cause = fmt.Sprintf("This server runs in a container (%s), which may not allow that.", container)
+	}
+	return `The service runs in a sandbox, for which systemd needs to create a mount namespace.
+` + cause + `
+The server stays enrolled, so you do not need a new setup token.`
 }
 
 func startService(ctx context.Context, lookup ServiceLookup, restart bool, result *EnrollResult) {
@@ -394,6 +423,9 @@ func fillHostDetails(options *EnrollOptions) {
 		if options.Platform == "" {
 			options.Platform = options.GOOS
 		}
+	}
+	if options.Container == "" {
+		options.Container = collector.NewHost("/").Container()
 	}
 	if options.InitSystem == "" {
 		options.InitSystem = string(initsys.DetectSystem())

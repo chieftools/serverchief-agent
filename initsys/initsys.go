@@ -6,6 +6,7 @@ package initsys
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -69,6 +70,8 @@ func upstartInit(fsys fs.FS) bool {
 // Runner executes a command. Tests substitute a recorder.
 type Runner interface {
 	Run(ctx context.Context, name string, args ...string) error
+	// Output is Run returning what the command wrote to standard output.
+	Output(ctx context.Context, name string, args ...string) (string, error)
 }
 
 // ExecRunner runs commands with os/exec.
@@ -83,6 +86,11 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) error {
 		return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(output.String()))
 	}
 	return nil
+}
+
+func (ExecRunner) Output(ctx context.Context, name string, args ...string) (string, error) {
+	output, err := exec.CommandContext(ctx, name, args...).Output()
+	return string(output), err
 }
 
 // Manager controls the agent service.
@@ -114,6 +122,15 @@ func New(kind Kind, fsys fs.FS, service string, runner Runner) (Manager, error) 
 	}
 }
 
+// ErrSandbox is a service that did not start because systemd could not set up
+// the mount namespace its unit asks for (PrivateTmp=, ProtectSystem= and the
+// like), such as in a container that does not allow nesting.
+var ErrSandbox = errors.New("systemd could not set up the sandbox of the service (status 226/NAMESPACE)")
+
+// exitNamespace is the status systemd gives a process it could not set up
+// the mount namespace for (EXIT_NAMESPACE, systemd.exec(5)).
+const exitNamespace = "226"
+
 // SystemdManager drives a unit with systemctl.
 type SystemdManager struct {
 	Unit   string
@@ -134,7 +151,7 @@ func (manager *SystemdManager) Disable(ctx context.Context) error {
 }
 
 func (manager *SystemdManager) Start(ctx context.Context) error {
-	return manager.Runner.Run(ctx, "systemctl", "start", manager.Unit)
+	return manager.explain(ctx, manager.Runner.Run(ctx, "systemctl", "start", manager.Unit))
 }
 
 func (manager *SystemdManager) Stop(ctx context.Context) error {
@@ -142,7 +159,20 @@ func (manager *SystemdManager) Stop(ctx context.Context) error {
 }
 
 func (manager *SystemdManager) Restart(ctx context.Context) error {
-	return manager.Runner.Run(ctx, "systemctl", "restart", manager.Unit)
+	return manager.explain(ctx, manager.Runner.Run(ctx, "systemctl", "restart", manager.Unit))
+}
+
+// explain adds ErrSandbox to a failed start when that is what went wrong;
+// systemctl itself only says that the control process failed.
+func (manager *SystemdManager) explain(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	output, showErr := manager.Runner.Output(ctx, "systemctl", "show", "--property=ExecMainStatus", manager.Unit)
+	if showErr == nil && strings.TrimSpace(output) == "ExecMainStatus="+exitNamespace {
+		return fmt.Errorf("%w: %w", ErrSandbox, err)
+	}
+	return err
 }
 
 // LinkTool is the runlevel-link tool a SysV host provides.

@@ -33,6 +33,8 @@ The agent is a single static binary, so it does not depend on the host's C libra
 
 Architectures: `amd64` (x86_64) and `arm64` (aarch64). CentOS 6 and other 2.6.x kernels are not supported.
 
+LXC containers are supported when they run systemd and allow it to create mount namespaces, which the sandbox of the agent's services needs. That usually takes enabling nesting for the container; without it, the services can fail with `226/NAMESPACE`.
+
 ### Uninstalling
 
 Remove the `serverchief` package with `apt-get remove`, `dnf remove` or `yum remove`, then delete the server in Server Chief. `apt-get purge` also removes the agent's identity, state and logs; on RPM systems remove `/etc/serverchief`, `/var/lib/serverchief` and `/var/log/serverchief` yourself.

@@ -27,12 +27,21 @@ const testToken = "scenr_Q2xhdWRlQ29kZVNlcnZlckNoaWVmRml4dHVyZTA1"
 type recordingRunner struct {
 	mu       sync.Mutex
 	commands []string
+	// failStart makes starting the service fail with this exit status.
+	failStart string
+}
+
+func (runner *recordingRunner) Output(context.Context, string, ...string) (string, error) {
+	return "ExecMainStatus=" + runner.failStart + "\n", nil
 }
 
 func (runner *recordingRunner) Run(_ context.Context, name string, args ...string) error {
 	runner.mu.Lock()
 	defer runner.mu.Unlock()
 	runner.commands = append(runner.commands, strings.Join(append([]string{name}, args...), " "))
+	if runner.failStart != "" && (args[0] == "start" || args[0] == "restart") {
+		return errors.New("synthetic failure")
+	}
 	return nil
 }
 
@@ -175,6 +184,49 @@ func TestEnrollWritesIdentityAndStartsService(t *testing.T) {
 	}
 	if want := []string{"systemctl daemon-reload", "systemctl enable serverchief.service", "systemctl start serverchief.service"}; !reflect.DeepEqual(runner.commands, want) {
 		t.Fatalf("service commands = %v", runner.commands)
+	}
+}
+
+func TestEnrollExplainsSandboxFailure(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    string
+		container string
+		want      []string
+		without   []string
+	}{
+		{"lxc", "226", "lxc", []string{"synthetic failure", "226/NAMESPACE", "LXC container", "nesting", "do not need a new setup token"}, nil},
+		{"another container", "226", "nspawn", []string{"container (nspawn)", "do not need a new setup token"}, []string{"nesting"}},
+		{"no container", "226", "", []string{"The journal of the service", "do not need a new setup token"}, []string{"nesting", "container"}},
+		{"another failure", "1", "lxc", []string{"synthetic failure"}, []string{"226", "nesting"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			options := testEnrollOptions(t, newEnrollServer(t, false), &recordingRunner{failStart: test.status}, systemdHost)
+			if options.Container = test.container; test.container == "" {
+				fillHostDetails(&options)
+				if options.Container != "" {
+					t.Skipf("the tests themselves run in a %s container", options.Container)
+				}
+			}
+			// The second setup finds the token already used and only restarts.
+			for _, attempt := range []string{"first", "repeated"} {
+				result, err := Enroll(context.Background(), testToken, options)
+				if err == nil || result.ServiceErr == nil || result.Identity.ServerID == "" {
+					t.Fatalf("%s setup: result = %+v, error = %v", attempt, result, err)
+				}
+				for _, text := range test.want {
+					if !strings.Contains(err.Error(), text) {
+						t.Errorf("%s setup: error lacks %q:\n%v", attempt, text, err)
+					}
+				}
+				for _, text := range test.without {
+					if strings.Contains(err.Error(), text) {
+						t.Errorf("%s setup: error mentions %q:\n%v", attempt, text, err)
+					}
+				}
+			}
+		})
 	}
 }
 

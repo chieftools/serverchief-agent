@@ -12,6 +12,7 @@ release.
 ### Added
 
 - The `system` dataset reports whether a container's load is its own (`virtualization.lxcfs_load`, protocol 1.6.0). lxcfs only gives a container its own load when it is started with `--enable-loadavg` (`-l`), so on hosts that do not, such as Proxmox by default, the load is the host's even though CPU and memory are the container's.
+- `serverchief setup` explains the likely cause when the service does not start because systemd cannot create its sandbox (`226/NAMESPACE`), such as an LXC container without nesting. Before, it only passed on systemd's message, which does not name the cause.
 
 ### Fixed
 
