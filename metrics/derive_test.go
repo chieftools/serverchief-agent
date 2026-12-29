@@ -18,6 +18,8 @@ func reading(at time.Time) collector.Usage {
 		Load:         [3]float64{0.5, 0.6, 0.7},
 		Threads:      200,
 		Memory:       collector.MemoryUsage{Total: 8 << 30, Available: 6 << 30, Cached: 1 << 30, SwapTotal: 2 << 30, SwapFree: 1 << 30},
+		HasSwapIO:    true,
+		SwapIO:       collector.SwapCounters{In: 1 << 20, Out: 2 << 20},
 		Filesystems: []collector.FilesystemUsage{{MountPoint: "/", FSStats: collector.FSStats{
 			SizeBytes: 100 << 30, FreeBytes: 60 << 30, AvailableBytes: 55 << 30, Files: 1000, FilesFree: 900,
 		}}},
@@ -61,7 +63,7 @@ func TestDeriveGaugesWithoutAPreviousReading(t *testing.T) {
 			t.Errorf("%v = %v, want %v", key, got[key], want)
 		}
 	}
-	for _, rate := range [][2]string{{"cpu.user", ""}, {"disk.read_bps", "vda"}, {"net.rx_bps", "eth0"}} {
+	for _, rate := range [][2]string{{"cpu.user", ""}, {"swap.in_bps", ""}, {"disk.read_bps", "vda"}, {"net.rx_bps", "eth0"}} {
 		if _, ok := got[rate]; ok {
 			t.Errorf("%v present without a previous reading", rate)
 		}
@@ -74,6 +76,7 @@ func TestDeriveRatesOverTheInterval(t *testing.T) {
 	after.CPU = collector.CPUTimes{User: 1100, Nice: 20, System: 220, Idle: 8840, IOWait: 110, IRQ: 5, SoftIRQ: 5, Steal: 0}
 	after.Disks[0] = collector.DiskCounters{Name: "vda", Reads: 160, Writes: 320, ReadSectors: 1000 + 120*1024, WriteSectors: 2000 + 240*1024, IOMillis: 500 + 6000}
 	after.Interfaces[0] = collector.InterfaceCounters{Name: "eth0", RxBytes: 1000 + 600000, TxBytes: 2000 + 120000, RxPackets: 10 + 600, TxPackets: 20 + 300, Errors: 6, Drops: 0}
+	after.SwapIO.Out += 60 * 4096
 
 	got := values(Derive(&before, after))
 	for key, want := range map[[2]string]float64{
@@ -83,6 +86,8 @@ func TestDeriveRatesOverTheInterval(t *testing.T) {
 		{"cpu.iowait", ""}:         1,
 		{"cpu.steal", ""}:          0,
 		{"cpu.idle", ""}:           84,
+		{"swap.in_bps", ""}:        0,
+		{"swap.out_bps", ""}:       4096,
 		{"disk.read_bps", "vda"}:   1048576,
 		{"disk.write_bps", "vda"}:  2097152,
 		{"disk.read_iops", "vda"}:  1,
@@ -106,10 +111,11 @@ func TestDeriveSkipsCountersThatWentBackwards(t *testing.T) {
 	after := reading(time.Unix(1793001660, 0))
 	after.CPU.Idle = 10 // a reboot between readings
 	after.Interfaces[0].RxBytes = 5
+	after.SwapIO.In = 0
 	after.Disks = append(after.Disks, collector.DiskCounters{Name: "vdb", Reads: 5})
 
 	got := values(Derive(&before, after))
-	for _, key := range [][2]string{{"cpu.idle", ""}, {"net.rx_bps", "eth0"}, {"disk.read_bps", "vdb"}} {
+	for _, key := range [][2]string{{"cpu.idle", ""}, {"swap.in_bps", ""}, {"swap.out_bps", ""}, {"net.rx_bps", "eth0"}, {"disk.read_bps", "vdb"}} {
 		if _, ok := got[key]; ok {
 			t.Errorf("%v derived across a reset or without a previous reading", key)
 		}
@@ -122,8 +128,9 @@ func TestDeriveSkipsCountersThatWentBackwards(t *testing.T) {
 func TestDeriveCapsUtilizationAndLeavesOutUnknownSwap(t *testing.T) {
 	before := reading(time.Unix(1793001600, 0))
 	after := reading(time.Unix(1793001660, 0))
-	after.Disks[0].IOMillis += 61000 // in-flight time overlaps the interval edges
-	after.Memory.SwapTotal, after.Memory.SwapFree = 0, 0
+	after.Disks[0].IOMillis += 61000                     // in-flight time overlaps the interval edges
+	after.Memory.SwapTotal, after.Memory.SwapFree = 0, 0 // swapoff between readings
+	after.HasSwapIO, after.SwapIO = false, collector.SwapCounters{}
 
 	got := values(Derive(&before, after))
 	if got[[2]string{"disk.util_pct", "vda"}] != 100 {
@@ -131,6 +138,9 @@ func TestDeriveCapsUtilizationAndLeavesOutUnknownSwap(t *testing.T) {
 	}
 	if _, ok := got[[2]string{"swap.used_pct", ""}]; ok {
 		t.Error("swap.used_pct without swap")
+	}
+	if _, ok := got[[2]string{"swap.in_bps", ""}]; ok {
+		t.Error("swap.in_bps without swap")
 	}
 }
 

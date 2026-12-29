@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,9 @@ type Usage struct {
 	Threads uint64
 
 	Memory MemoryUsage
+	// SwapIO is only set when HasSwapIO.
+	HasSwapIO bool
+	SwapIO    SwapCounters
 
 	Filesystems []FilesystemUsage
 	Disks       []DiskCounters
@@ -58,6 +62,13 @@ type MemoryUsage struct {
 	Cached    uint64
 	SwapTotal uint64
 	SwapFree  uint64
+}
+
+// SwapCounters are the bytes moved between memory and swap since boot, from
+// /proc/vmstat. Swap in use says little by itself, as the kernel leaves idle
+// pages there; these counters tell whether the host is swapping.
+type SwapCounters struct {
+	In, Out uint64
 }
 
 // FilesystemUsage is statfs(2) of one mounted file system.
@@ -130,6 +141,13 @@ func (host *Host) readUsage(filesystems bool) Usage {
 	}
 	if data, err := host.readFile("/proc/meminfo"); err == nil {
 		usage.Memory = parseMemoryUsage(data)
+	}
+	// lxcfs gives a container its own /proc/meminfo but has no /proc/vmstat,
+	// which stays the host's: its counters are not about this memory.
+	if usage.Memory.SwapTotal > 0 && !host.procFromLxcfs("/proc/meminfo") {
+		if data, err := host.readFile("/proc/vmstat"); err == nil {
+			usage.SwapIO, usage.HasSwapIO = parseSwapCounters(data, uint64(os.Getpagesize()))
+		}
 	}
 	if filesystems {
 		usage.Filesystems = host.readFilesystemUsage()
@@ -230,6 +248,28 @@ func parseMemoryUsage(data []byte) MemoryUsage {
 		usage.Available = min(usage.Total, values["MemFree"]+values["Buffers"]+values["Cached"])
 	}
 	return usage
+}
+
+// parseSwapCounters reads pswpin and pswpout, which count pages; ok is false
+// unless the kernel has both (one built without swap has neither).
+func parseSwapCounters(data []byte, pageSize uint64) (counters SwapCounters, ok bool) {
+	var in, out bool
+	for _, line := range lines(data) {
+		name, count, found := strings.Cut(line, " ")
+		if !found || name != "pswpin" && name != "pswpout" {
+			continue
+		}
+		pages, err := strconv.ParseUint(strings.TrimSpace(count), 10, 64)
+		if err != nil {
+			continue
+		}
+		if name == "pswpin" {
+			counters.In, in = pages*pageSize, true
+		} else {
+			counters.Out, out = pages*pageSize, true
+		}
+	}
+	return counters, in && out
 }
 
 // readFilesystemUsage covers the inventory's local file systems, once per

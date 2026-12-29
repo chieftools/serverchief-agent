@@ -2,6 +2,7 @@ package collector
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -34,6 +35,7 @@ SReclaimable:     131072 kB
 SwapTotal:       2097152 kB
 SwapFree:        2097152 kB
 `),
+		"proc/vmstat": file("nr_free_pages 262144\npswpin 300\npswpout 700\npgfault 123456\n"),
 		"proc/mounts": file(`/dev/vda1 / ext4 rw,relatime 0 0
 proc /proc proc rw 0 0
 tmpfs /run tmpfs rw 0 0
@@ -116,6 +118,10 @@ func TestReadUsage(t *testing.T) {
 	}
 	if want := (MemoryUsage{Total: 8 << 30, Available: 5 << 30, Cached: 2 << 30, SwapTotal: 2 << 30, SwapFree: 2 << 30}); usage.Memory != want {
 		t.Errorf("memory = %+v, want %+v", usage.Memory, want)
+	}
+	page := uint64(os.Getpagesize())
+	if want := (SwapCounters{In: 300 * page, Out: 700 * page}); !usage.HasSwapIO || usage.SwapIO != want {
+		t.Errorf("swap I/O = %+v (%v), want %+v", usage.SwapIO, usage.HasSwapIO, want)
 	}
 
 	mounts := []string{}
@@ -231,5 +237,30 @@ tank/logs /data/logs zfs rw 0 0
 	}
 	if !reflect.DeepEqual(mounts, []string{"/", "/data", "/data/logs"}) {
 		t.Errorf("file systems = %v, want each file system once, mounted whole", mounts)
+	}
+}
+
+func TestReadUsageLeavesOutSwapIOThatIsNotAboutTheHostsMemory(t *testing.T) {
+	for name, change := range map[string]func(fstest.MapFS){
+		"no swap": func(files fstest.MapFS) {
+			files["proc/meminfo"] = &fstest.MapFile{Data: []byte("MemTotal: 1024 kB\nMemAvailable: 512 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")}
+		},
+		"no /proc/vmstat":         func(files fstest.MapFS) { delete(files, "proc/vmstat") },
+		"kernel without counters": func(files fstest.MapFS) { files["proc/vmstat"] = &fstest.MapFile{Data: []byte("pgfault 1\n")} },
+		// The container's own meminfo next to the host's vmstat
+		"container with lxcfs": func(files fstest.MapFS) {
+			files["proc/self/mountinfo"] = &fstest.MapFile{Data: []byte("301 290 0:52 /proc/meminfo /proc/meminfo rw,nosuid - fuse.lxcfs lxcfs rw\n")}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := usageHost()
+			files := usageFS()
+			change(files)
+			host.FS = files
+
+			if usage := host.ReadUsage(); usage.HasSwapIO || usage.SwapIO != (SwapCounters{}) {
+				t.Errorf("swap I/O = %+v (%v), want none", usage.SwapIO, usage.HasSwapIO)
+			}
+		})
 	}
 }

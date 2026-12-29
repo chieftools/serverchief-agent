@@ -64,6 +64,16 @@
           0
         ],
         [
+          "swap.in_bps",
+          "",
+          0
+        ],
+        [
+          "swap.out_bps",
+          "",
+          0
+        ],
+        [
           "disk.read_bps",
           "",
           81920
@@ -265,6 +275,16 @@
         ],
         [
           "swap.used",
+          "",
+          0
+        ],
+        [
+          "swap.in_bps",
+          "",
+          0
+        ],
+        [
+          "swap.out_bps",
           "",
           0
         ],

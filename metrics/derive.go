@@ -64,6 +64,13 @@ func Derive(previous *collector.Usage, current collector.Usage) []Point {
 			add("swap.used_pct", "", percent(float64(swapUsed), float64(memory.SwapTotal)))
 		}
 	}
+	if rates && previous.HasSwapIO && current.HasSwapIO {
+		before, after := previous.SwapIO, current.SwapIO
+		if grew(swapCounters(before), swapCounters(after)) {
+			add("swap.in_bps", "", rate(float64(after.In-before.In), elapsed))
+			add("swap.out_bps", "", rate(float64(after.Out-before.Out), elapsed))
+		}
+	}
 
 	for _, filesystem := range current.Filesystems {
 		used := filesystem.SizeBytes - min(filesystem.FreeBytes, filesystem.SizeBytes)
@@ -177,6 +184,10 @@ func grew(before, after []uint64) bool {
 
 func cpuCounters(times collector.CPUTimes) []uint64 {
 	return []uint64{times.User, times.Nice, times.System, times.Idle, times.IOWait, times.IRQ, times.SoftIRQ, times.Steal}
+}
+
+func swapCounters(counters collector.SwapCounters) []uint64 {
+	return []uint64{counters.In, counters.Out}
 }
 
 func diskCounters(disk collector.DiskCounters) []uint64 {

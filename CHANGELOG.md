@@ -9,6 +9,10 @@ release.
 
 ## [Unreleased]
 
+### Added
+
+- Metrics now include how much is read from and written to swap (`swap.in_bps`, `swap.out_bps`), so Server Chief can tell a server that is swapping from one that only has idle memory in swap. They are left out without swap, and in containers with lxcfs, where the kernel's counters are those of the host.
+
 ## [0.7.3]
 
 ### Added
