@@ -9,6 +9,8 @@ release.
 
 ## [Unreleased]
 
+## [0.7.4]
+
 ### Added
 
 - Metrics now include how much is read from and written to swap (`swap.in_bps`, `swap.out_bps`), so Server Chief can tell a server that is swapping from one that only has idle memory in swap. They are left out without swap, and in containers with lxcfs, where the kernel's counters are those of the host.
@@ -231,7 +233,8 @@ release.
 - Added self-updates from the Server Chief package repository. Only the `serverchief` package is installed, and an update that does not report ready is rolled back. See [Agent updates](README.md#agent-updates).
 - Added signed apt and yum/dnf repositories, with an `install.sh` that configures them under the names the updater expects. See [Releasing](README.md#releasing).
 
-[Unreleased]: https://github.com/chieftools/serverchief-agent/compare/v0.7.3...HEAD
+[Unreleased]: https://github.com/chieftools/serverchief-agent/compare/v0.7.4...HEAD
+[0.7.4]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.4
 [0.7.3]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.3
 [0.7.2]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.2
 [0.7.1]: https://github.com/chieftools/serverchief-agent/releases/tag/v0.7.1
